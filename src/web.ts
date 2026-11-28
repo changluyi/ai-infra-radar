@@ -4,6 +4,8 @@ import { siteName, minScore, shDate, shTime, type Env } from "./env";
 import { getSources } from "./collect";
 import type { Daily, Weekly } from "./digest";
 import { K8S_DIGEST, K8S_SECTIONS, type K8sDaily } from "./k8s";
+import { TECH_DIGEST, type TechDaily } from "./tech";
+import type { TechEntry } from "./tech_sources";
 
 const h = (s: unknown) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -70,7 +72,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-fa
 
 function layout(env: Env, o: { title: string; active?: string; body: string; desc?: string }): Response {
   const name = siteName(env);
-  const nav = [["/", "精选"], ["/daily", "日报"], ["/weekly", "周报"], ["/k8s", "Kubernetes 雷达"], ["/about", "关于"]]
+  const nav = [["/", "精选"], ["/daily", "日报"], ["/tech-daily", "科技日报"], ["/weekly", "周报"], ["/k8s", "Kubernetes 雷达"], ["/about", "关于"]]
     .map(([href, label]) => `<a href="${href}"${o.active === href ? ' class="on"' : ""}>${label}</a>`).join("");
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -208,6 +210,53 @@ export async function k8sArchive(env: Env): Promise<Response> {
   ).join("");
   const body = `<h1>Kubernetes 雷达归档</h1><p><a href="/k8s">最新日报</a></p>${rows ? `<ul class="archive">${rows}</ul>` : empty("还没有日报。")}`;
   return layout(env, { title: "Kubernetes 雷达归档", active: "/k8s", body, desc: K8S_DESCRIPTION });
+}
+
+const TECH_DESCRIPTION = "每日公开科技简报，追踪 Kubernetes、AI 科研与开发者社区。";
+
+function techStories(label: string, entries: TechEntry[], emptyText: string): string {
+  const cards = entries.map((entry) => `<article class="story">
+<div class="meta">${entry.rank ? `<span>第 ${entry.rank} 名</span>` : ""}<span>${h(entry.source)}</span></div>
+<h3><a href="${h(entry.url)}">${h(entry.title)}</a></h3>
+${entry.detail ? `<p>${h(entry.detail)}</p>` : ""}
+${entry.discussionUrl && entry.discussionUrl !== entry.url ? `<div class="foot"><a href="${h(entry.discussionUrl)}">HN 讨论</a></div>` : ""}
+</article>`).join("");
+  return `<section><h2>${h(label)}</h2>${cards || empty(emptyText)}</section>`;
+}
+
+export async function techPage(env: Env, key?: string): Promise<Response> {
+  const current = await getDigest<TechDaily>(env, TECH_DIGEST, key);
+  if (!current && key) return notFound(env);
+  if (!current) return layout(env, {
+    title: "科技日报", active: "/tech-daily", desc: TECH_DESCRIPTION,
+    body: `<h1>科技日报</h1><p class="lede">${TECH_DESCRIPTION}</p>${empty("首期日报正在采集。")}<a href="/tech-daily/archive">日报归档</a>`,
+  });
+  const { data } = current;
+  const date = h(data.date);
+  const window = `${shDate(data.from)} ${shTime(data.from)} 至 ${shDate(data.to)} ${shTime(data.to)}`;
+  const k8s = data.k8s.map((entry) => ({ ...entry, source: `${K8S_SECTIONS[entry.category]} · ${entry.status}` }));
+  const warnings = data.failed.length ? `<p class="warn">本期部分信源未能读取：${h(data.failed.join("、"))}</p>` : "";
+  const body = `<div class="eyebrow">第 ${current.issue} 期 · <a href="/tech-daily/${date}">${date}</a></div>
+<h1>科技日报</h1><p class="lede">${TECH_DESCRIPTION}</p>
+<div class="statbar">采集窗口（北京时间） ${window} · 榜单采集时间 ${shTime(data.capturedAt)}</div>
+${warnings}
+${techStories("今日精选", data.featured, "本期暂无符合时间窗口的精选。")}
+${techStories("Kubernetes 上游", k8s, data.hasK8s ? "本期要点已在今日精选中列出，或暂无上游更新。" : "本期 Kubernetes 上游简报尚未生成。")}
+${data.hasK8s ? `<a href="/k8s/${date}">查看本期 Kubernetes 雷达</a>` : '<a href="/k8s">查看 Kubernetes 雷达</a>'}
+${techStories("AI 基础科学", data.science, "本期暂无可列出的研究更新。")}
+${techStories("Hacker News 首页", data.hn, "本期未能读取首页榜单。")}
+${techStories("GitHub Trending", data.trending, "本期未能读取每日榜单。")}
+<div class="pager"><a href="/tech-daily/archive">日报归档</a>${key ? '<a href="/tech-daily">最新日报</a>' : ""}</div>`;
+  return layout(env, { title: `科技日报 ${data.date}`, active: "/tech-daily", body, desc: TECH_DESCRIPTION });
+}
+
+export async function techArchive(env: Env): Promise<Response> {
+  const editions = await listDigests(env, TECH_DIGEST, 400);
+  const rows = editions.map(({ key, issue, data }) =>
+    `<li><span class="k">第 ${issue} 期 · ${h(key)}</span><a href="/tech-daily/${h(key)}">${h((data as TechDaily).featured[0]?.title || "科技日报")}</a></li>`,
+  ).join("");
+  const body = `<h1>科技日报归档</h1><p><a href="/tech-daily">最新日报</a></p>${rows ? `<ul class="archive">${rows}</ul>` : empty("还没有日报。")}`;
+  return layout(env, { title: "科技日报归档", active: "/tech-daily", body, desc: TECH_DESCRIPTION });
 }
 
 export async function dailyArchive(env: Env): Promise<Response> {

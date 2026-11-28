@@ -1,9 +1,10 @@
 import type { Env } from "./env";
 
 import { collect } from "./collect";
+import { buildK8sDaily } from "./k8s";
 import { processNew } from "./process";
 import { buildDaily, buildWeekly, publishDaily, publishWeekly } from "./digest";
-import { homePage, storyPage, dailyPage, dailyArchive, weeklyPage, aboutPage, feedXml, notFound } from "./web";
+import { homePage, storyPage, dailyPage, dailyArchive, k8sPage, k8sArchive, weeklyPage, aboutPage, feedXml, notFound } from "./web";
 
 const CRON_COLLECT = "*/30 * * * *";
 const CRON_DIGEST = "0 0 * * *"; // UTC 00:00 = 北京时间 08:00
@@ -31,6 +32,7 @@ async function weekly(env: Env) {
 export default {
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (event.cron === CRON_DIGEST) {
+      ctx.waitUntil(buildK8sDaily(env, event.scheduledTime));
       ctx.waitUntil(
         (async () => {
           await daily(env);
@@ -52,6 +54,7 @@ export default {
     if (p.startsWith("/run/") && req.method === "POST") {
       if (!env.RUN_TOKEN || req.headers.get("Authorization") !== `Bearer ${env.RUN_TOKEN}`) return new Response("unauthorized", { status: 401 });
       const job = p.slice(5);
+      if (job === "k8s") return Response.json(await buildK8sDaily(env));
       const fn = job === "tick" ? tick : job === "daily" ? daily : job === "weekly" ? weekly : null;
       if (!fn) return new Response("unknown job", { status: 404 });
       const result = await fn(env);
@@ -62,6 +65,10 @@ export default {
     if (p === "/") return homePage(env, url);
     if (p === "/about") return aboutPage(env);
     if (p === "/feed.xml") return feedXml(env, env.SITE_URL?.replace(/\/$/, "") || url.origin);
+    if (p === "/k8s") return k8sPage(env);
+    if (p === "/k8s/archive") return k8sArchive(env);
+    const k8sIssue = p.match(/^\/k8s\/(\d{4}-\d{2}-\d{2})$/);
+    if (k8sIssue) return k8sPage(env, k8sIssue[1]);
     if (p === "/daily") return dailyPage(env);
     if (p === "/daily/archive") return dailyArchive(env);
     let m = p.match(/^\/daily\/(\d{4}-\d{2}-\d{2})$/);

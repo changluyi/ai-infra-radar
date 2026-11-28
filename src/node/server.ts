@@ -5,6 +5,7 @@ import path from "node:path";
 import cron from "node-cron";
 import { D1Shim } from "./d1shim";
 import worker from "../index";
+import { buildK8sDaily } from "../k8s";
 import type { Env } from "../env";
 
 const dataDir = process.env.DATA_DIR || "./data";
@@ -65,4 +66,9 @@ http
       res.writeHead(500).end("internal error");
     }
   })
-  .listen(port, () => console.log(`AI Infra 雷达 listening on :${port}，数据目录 ${dataDir}`));
+  .listen(port, () => {
+    console.log(`AI Infra 雷达 listening on :${port}，数据目录 ${dataDir}`);
+    if (process.env.RAILWAY_ENVIRONMENT_ID) {
+      void buildK8sDaily(env).catch((error) => console.error("[k8s] 启动补刊失败", error));
+    }
+  });

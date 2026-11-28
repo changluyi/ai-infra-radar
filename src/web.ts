@@ -3,6 +3,7 @@ import { storiesBetween, storiesByIds, story as getStory, getDigest, listDigests
 import { siteName, minScore, shDate, shTime, type Env } from "./env";
 import { getSources } from "./collect";
 import type { Daily, Weekly } from "./digest";
+import { K8S_DIGEST, K8S_SECTIONS, type K8sDaily } from "./k8s";
 
 const h = (s: unknown) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -69,7 +70,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-fa
 
 function layout(env: Env, o: { title: string; active?: string; body: string; desc?: string }): Response {
   const name = siteName(env);
-  const nav = [["/", "精选"], ["/daily", "日报"], ["/weekly", "周报"], ["/about", "关于"]]
+  const nav = [["/", "精选"], ["/daily", "日报"], ["/weekly", "周报"], ["/k8s", "Kubernetes 雷达"], ["/about", "关于"]]
     .map(([href, label]) => `<a href="${href}"${o.active === href ? ' class="on"' : ""}>${label}</a>`).join("");
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -167,6 +168,46 @@ ${data.sections.map((sec, i) => `<h2 id="sec-${i + 1}">${String(i + 1).padStart(
 ${data.study_idea ? `<h2>学习选题</h2><div class="box">${h(data.study_idea)}</div>` : ""}
 <div class="pager"><span>${prev ? `<a href="/daily/${prev.key}">← ${prev.key}</a>` : ""}</span><a href="/daily/archive">日报合订本</a><span>${next ? `<a href="/daily/${next.key}">${next.key} →</a>` : ""}</span></div>`;
   return layout(env, { title: `日报 ${data.date}`, active: "/daily", body, desc: data.lede });
+}
+
+const K8S_DESCRIPTION = "每天追踪 Kubernetes 上游的版本、安全公告、关键 PR 和 KEP，附公开信源。";
+
+export async function k8sPage(env: Env, key?: string): Promise<Response> {
+  const current = await getDigest<K8sDaily>(env, K8S_DIGEST, key);
+  if (!current && key) return notFound(env);
+  if (!current) return layout(env, {
+    title: "Kubernetes 雷达", active: "/k8s", desc: K8S_DESCRIPTION,
+    body: `<h1>Kubernetes 雷达</h1><p class="lede">${K8S_DESCRIPTION}</p>${empty("首期日报正在采集。")}<a href="/k8s/archive">日报归档</a>`,
+  });
+
+  const { data } = current;
+  const sections = Object.entries(K8S_SECTIONS).map(([category, label]) => {
+    const entries = data.entries.filter((entry) => entry.category === category);
+    if (!entries.length) return "";
+    const cards = entries.map((entry) => `<article class="story">
+<div class="meta"><span>${shDate(entry.publishedAt).slice(5)} ${shTime(entry.publishedAt)}</span><span class="chip cat">${h(entry.status)}</span></div>
+<h3><a href="${h(entry.url)}">${h(entry.title)}</a></h3>${entry.detail ? `<p>${h(entry.detail)}</p>` : ""}
+</article>`).join("");
+    return `<section><h2>${h(label)}</h2>${cards}</section>`;
+  }).join("");
+  const window = `${shDate(data.from)} ${shTime(data.from)} 至 ${shDate(data.to)} ${shTime(data.to)}`;
+  const warnings = data.failed.length ? `<p class="warn">本期部分信源未能读取：${h(data.failed.join("、"))}</p>` : "";
+  const date = h(data.date);
+  const body = `<div class="eyebrow">第 ${current.issue} 期 · <a href="/k8s/${date}">${date}</a></div>
+<h1>Kubernetes 雷达</h1><p class="lede">${K8S_DESCRIPTION}</p>
+<div class="statbar"><span>采集窗口（北京时间） ${window}</span><span><b>${data.entries.length}</b> 条更新</span></div>
+${warnings}${sections || empty("本期已检查的信源暂无更新。")}
+<div class="pager"><a href="/k8s/archive">日报归档</a>${key ? '<a href="/k8s">最新日报</a>' : ""}</div>`;
+  return layout(env, { title: `Kubernetes 雷达 · ${data.date}`, active: "/k8s", body, desc: K8S_DESCRIPTION });
+}
+
+export async function k8sArchive(env: Env): Promise<Response> {
+  const editions = await listDigests(env, K8S_DIGEST, 400);
+  const rows = editions.map(({ key, issue, data }) =>
+    `<li><span class="k">第 ${issue} 期</span><a href="/k8s/${h(key)}">${h(key)} · ${(data as K8sDaily).entries.length} 条更新</a></li>`,
+  ).join("");
+  const body = `<h1>Kubernetes 雷达归档</h1><p><a href="/k8s">最新日报</a></p>${rows ? `<ul class="archive">${rows}</ul>` : empty("还没有日报。")}`;
+  return layout(env, { title: "Kubernetes 雷达归档", active: "/k8s", body, desc: K8S_DESCRIPTION });
 }
 
 export async function dailyArchive(env: Env): Promise<Response> {

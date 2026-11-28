@@ -6,6 +6,7 @@ export interface Env extends GlmEnv, TgEnv, XEnv {
   DB: D1Database;
   SITE_NAME?: string;     // 站点名
   SITE_URL?: string;      // 例如 https://radar.example.com，用于推送里的链接和 RSS
+  GITHUB_TOKEN?: string;  // 可选，用于 Kubernetes 上游查询的 GitHub API 配额
   RUN_TOKEN?: string;
   MIN_SCORE?: string;     // 进入精选的分数线
   BATCH_SIZE?: string;    // 每次处理多少条新条目

@@ -62,6 +62,12 @@ export async function saveDigest(env: Env, kind: string, key: string, data: unkn
   return issue;
 }
 
+export async function saveNewDigest(env: Env, kind: string, key: string, data: unknown): Promise<void> {
+  await env.DB.prepare(`INSERT OR IGNORE INTO digests (kind, key, issue, data, created_at)
+    SELECT ?1, ?2, COALESCE(MAX(issue), 0) + 1, ?3, ?4 FROM digests WHERE kind = ?1`)
+    .bind(kind, key, JSON.stringify(data), Date.now()).run();
+}
+
 export async function stats(env: Env) {
   const since = Date.now() - 24 * 3600 * 1000;
   const r = await env.DB.prepare(

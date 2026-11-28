@@ -8,9 +8,24 @@ import worker from "../index";
 import { buildRadarBriefs } from "../tech";
 import type { Env } from "../env";
 
-const dataDir = process.env.DATA_DIR || "./data";
+const volumePath = process.env.RAILWAY_VOLUME_MOUNT_PATH;
+const dataDir = process.env.DATA_DIR || volumePath || "./data";
+const dbPath = path.join(dataDir, "radar.sqlite");
+if (process.env.RAILWAY_ENVIRONMENT_ID) {
+  if (!volumePath || !path.isAbsolute(volumePath)) {
+    throw new Error("Railway 启动失败：请先给此服务挂载持久卷，避免 SQLite 数据随部署丢失。");
+  }
+  const relative = path.relative(volumePath, dataDir);
+  if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
+    throw new Error("Railway 启动失败：DATA_DIR 必须指向持久卷或卷内目录。");
+  }
+  const database = fs.lstatSync(dbPath, { throwIfNoEntry: false });
+  if (!database?.isFile() || database.size === 0) {
+    throw new Error("Railway 启动失败：持久卷中没有 radar.sqlite，请先恢复数据库备份。");
+  }
+}
 fs.mkdirSync(dataDir, { recursive: true });
-const db = new D1Shim(path.join(dataDir, "radar.sqlite"));
+const db = new D1Shim(dbPath);
 db.exec(fs.readFileSync(path.join(__dirname, "../../schema.sql"), "utf8"));
 
 const env = { ...process.env, DB: db } as unknown as Env;
